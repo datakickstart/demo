@@ -105,3 +105,5 @@ pnpm run validate:sql
 Pure TypeScript billing/projection logic is in shared/costs.ts with adjacent Vitest tests. Playwright smoke boots the **AppKit local dev server** in mock mode with workspace auth/warehouse variables blank, checks browser errors and asserts no workspace requests. E2E covers multiple scenarios, exact client scope, zero-price overrides and reset. Generated query types are committed; generated declarations are excluded from ESLint because AppKit emits unused type imports. Build output/node_modules/.env/test artifacts are ignored.
 
 Live SQL validation executes both queries (aggregate result counts and numeric checksums, no raw requester records) against Starter Warehouse using DEFAULT. See VERIFICATION.md for exact commands, output, counts and validation limitations.
+
+[Future work](future_work.md)
