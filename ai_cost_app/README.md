@@ -59,16 +59,32 @@ The app does not grant privileges, resize the warehouse or write system tables.
 
 ## What-if prices and math
 
-Edit **config/pricing.json** to persist model/alias input/output USD prices **per 1M tokens**. Defaults are illustrative editable assumptions for Claude, GPT, Gemini and Llama, **not authoritative current Databricks rates**. Verify model version, region and contract before decisions. Do not infer unknown model rates: add a config entry or fill both UI override fields. Invalid/negative/nonfinite prices are rejected; a deliberate zero is supported.
+Edit **config/pricing.json** to persist model/alias input/output and optional cacheRead/cacheWrite USD prices **per 1M tokens**. Unverified USD defaults are null, including every model observed live. Official Databricks pricing publishes token rates in DBUs, not a verified regional USD quote for this app. No DBU-to-USD conversion is invented: enter input/output overrides before projecting. Verify model version, region and contract. Invalid/negative/nonfinite prices are rejected; a deliberate zero is supported. Alias edits share one canonical override.
 
 UI price overrides are in-memory and reset on reload/date/token-scope changes. Each scenario has an exact scope, current observed model and replacement model. Rows are independent alternatives, not summed (so overlapping scenarios never double-count a combined saving).
 
-- Current assumed cost = (observed input × current input price + observed output × current output price) / 1,000,000.
+- Current assumed cost = ((input − cache read − cache write) × input price + cache read × cacheRead price + cache write × cacheWrite price + output × output price) / 1,000,000. Input already includes cache classes, so they are never added twice. Missing cache prices fall back to input price with a visible warning. Both cache-write TTLs share one assumed rate. Unspecified cache counts are treated as zero.
 - Projected assumed cost substitutes the replacement's separate input/output prices, holding token volumes fixed.
 - Delta = projected − current; delta % = delta / current × 100 (N/A for a zero baseline unless both are zero).
 - Monthly projection is an explicitly labeled **30-day run rate**: period estimate / selected calendar days × 30.
 
-The current scenario cost is an assumed token baseline, **not** billing spend. Excludes Genie, Gateway fees, cache/batch/long-context rates, reasoning surcharges, negotiated discounts and changes in model quality/tokenization. Missing token pairs are excluded with coverage warnings.
+The current scenario cost is a gross model-consumption estimate, **not** Genie PAYGO billing. It can include **Genie-tagged Gateway traffic (billed as Model Serving)**, which remains separate from and non-additive with GENIE billing. Excludes GENIE billed DBUs, Gateway fees, batch/long-context rates, reasoning surcharges, negotiated discounts and changes in model quality/tokenization. Missing token pairs and MCP calls are excluded. MCP telemetry is displayed separately; a system.ai endpoint alone never attributes a request to Genie. Coding agent, session surface, user agent, invocation source and attribution confidence remain visible.
+
+### Genie billing and coverage
+
+The Genie KPI distinguishes absent usage, explicit free-SKU usage, priced usage and unpriced usage (known-price subtotal, never "free"). Surface/channel DBUs and free versus paid-SKU DBUs are shown separately; paid-SKU DBUs can still be unpriced. Genie Code and Code CLI bill GENIE-origin DBUs, with 150 free DBUs per human user per month, excluding service principals. Paid usage uses the regional Serverless Real-Time Inference SKU. No additional promotional discount is applied to billed DBUs. Billing supports optional Genie model/token metadata, but those fields were unpopulated in the observed records; Gateway token/cache telemetry is a separate source, not a replacement billing estimate.
+
+Sources: [Code CLI billing](https://docs.databricks.com/aws/en/genie-code/genie-code-cli#billing), [Genie cost monitoring](https://docs.databricks.com/aws/en/genie/monitor-cost), [Databricks model pricing](https://www.databricks.com/product/pricing/proprietary-foundation-model-serving).
+
+### Environment parameters
+
+`databricks.yml` declares `workspace_host` and `sql_warehouse_id` bundle variables, with development defaults. The host variable configures the app runtime, and the warehouse variable configures its CAN_USE resource. The CLI cannot interpolate custom variables into its authentication `workspace.host` field (authentication runs before variable resolution), so that field is omitted: `--profile DEFAULT` selects the deployment workspace. For another workspace, select its profile and set **both** matching bundle variables with `--var workspace_host=https://WORKSPACE,sql_warehouse_id=WAREHOUSE`. Do not change only the runtime host to a different workspace than the deployment profile.
+
+SQL validation requires environment values (or equivalent `--host`, `--warehouse-id`, `--workspace-id`, `--profile`, `--start`, `--end` arguments):
+
+```bash
+DATABRICKS_HOST=https://WORKSPACE DATABRICKS_WAREHOUSE_ID=WAREHOUSE DATABRICKS_WORKSPACE_ID=WORKSPACE_ID pnpm run validate:sql --profile DEFAULT
+```
 
 ## Verification
 

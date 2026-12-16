@@ -1,15 +1,25 @@
 {
   "currency": "USD",
   "unit": "per 1M tokens",
-  "note": "Illustrative editable assumptions, NOT a live Databricks quote. Verify your region, model version and contract. Cache, reasoning, batch, long-context and Gateway fees are not modeled.",
+  "note": "Prices are editable USD assumptions per 1M tokens, NOT Genie PAYGO billing. Official Databricks pricing publishes DBU token rates, not a verified regional USD quote for these models. Unverified USD prices remain null: enter overrides. Cache read/write fall back to the input rate when unset; cache-write TTLs share one assumed rate.",
+  "source": "https://www.databricks.com/product/pricing/proprietary-foundation-model-serving",
   "models": [
-    { "model": "claude-sonnet-4-6", "input": 3, "output": 15, "aliases": ["claude-sonnet-4-6"] },
-    { "model": "claude-opus-4-6", "input": 5, "output": 25, "aliases": ["claude-opus-4-6"] },
-    { "model": "claude-haiku-4-5", "input": 1, "output": 5, "aliases": ["claude-haiku-4-5"] },
-    { "model": "gpt-5", "input": 1.25, "output": 10, "aliases": ["gpt-5"] },
-    { "model": "gpt-5-mini", "input": 0.25, "output": 2, "aliases": ["gpt-5-mini"] },
-    { "model": "gemini-2-5-pro", "input": 1.25, "output": 10, "aliases": ["gemini-2.5-pro"] },
-    { "model": "gemini-2-5-flash", "input": 0.3, "output": 2.5, "aliases": ["gemini-2.5-flash"] },
-    { "model": "meta-llama-3-3-70b-instruct", "input": 0.6, "output": 1.8, "aliases": ["llama-3.3-70b-instruct"] }
+    { "model": "claude-sonnet-4-6", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-opus-4-6", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-haiku-4-5", "input": null, "output": null, "aliases": [] },
+    { "model": "gpt-5", "input": null, "output": null, "aliases": [] },
+    { "model": "gpt-5-mini", "input": null, "output": null, "aliases": [] },
+    { "model": "gemini-2-5-pro", "input": null, "output": null, "aliases": ["gemini-2.5-pro"] },
+    { "model": "gemini-2-5-flash", "input": null, "output": null, "aliases": ["gemini-2.5-flash"] },
+    { "model": "meta-llama-3-3-70b-instruct", "input": null, "output": null, "aliases": ["llama-3.3-70b-instruct"] },
+    { "model": "gpt-5-6-luna", "input": null, "output": null, "cacheRead": null, "cacheWrite": null, "aliases": [] },
+    { "model": "gpt-5-6-sol", "input": null, "output": null, "cacheRead": null, "cacheWrite": null, "aliases": [] },
+    { "model": "gpt-6-1-sol", "input": null, "output": null, "aliases": [] },
+    { "model": "gpt-6-2-sol", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-haiku-5-5", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-opus-5-5", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-sonnet-5", "input": null, "output": null, "aliases": [] },
+    { "model": "claude-sonnet-5-5", "input": null, "output": null, "aliases": [] },
+    { "model": "glm-5-3", "input": null, "output": null, "aliases": [] }
   ]
 }

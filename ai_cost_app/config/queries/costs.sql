@@ -25,6 +25,22 @@ WITH source AS (
 ), priced AS (
   SELECT u.usage_date,
     CASE WHEN u.billing_origin_product = 'GENIE' THEN 'Genie' ELSE 'Unity Gateway' END AS product,
+    CASE WHEN u.billing_origin_product = 'GENIE' THEN
+      CASE u.usage_metadata.genie.surface
+        WHEN 'GENIE_CODE' THEN 'Genie Code'
+        WHEN 'GENIE_CODE_CLI' THEN 'Genie Code CLI'
+        WHEN 'GENIE_ONE' THEN 'Genie One'
+        WHEN 'GENIE_AGENTS' THEN 'Genie Agents'
+        ELSE 'Genie - unknown surface' END
+      ELSE 'Not Genie billing' END AS genie_surface,
+    coalesce(u.usage_metadata.genie.channel, 'Unknown') AS channel,
+    CASE WHEN u.sku_name = 'GENIE_FREE_USAGE' THEN 'free'
+      WHEN m.price_matches = 1 AND m.crosses_boundary = 0 AND m.unit_price IS NOT NULL
+        AND u.usage_quantity IS NOT NULL THEN 'priced' ELSE 'unpriced' END AS pricing_status,
+    CASE WHEN u.billing_origin_product = 'GENIE' AND u.usage_unit = 'DBU'
+      AND u.sku_name = 'GENIE_FREE_USAGE' THEN cast(u.usage_quantity AS DOUBLE) ELSE 0D END AS free_dbus,
+    CASE WHEN u.billing_origin_product = 'GENIE' AND u.usage_unit = 'DBU'
+      AND u.sku_name <> 'GENIE_FREE_USAGE' THEN cast(u.usage_quantity AS DOUBLE) ELSE 0D END AS paid_dbus,
     coalesce(u.usage_metadata.ai_gateway.endpoint_name, u.usage_metadata.endpoint_name, 'Unattributed') AS endpoint,
     coalesce(u.usage_metadata.ai_gateway.destination_model, u.usage_metadata.genie.surface, 'Unattributed') AS model,
     coalesce(u.identity_metadata.run_as, u.identity_metadata.run_by, u.identity_metadata.created_by, 'Unattributed') AS requester,
@@ -40,6 +56,9 @@ WITH source AS (
   FROM source u JOIN matches m ON u.account_id = m.account_id AND u.record_id = m.record_id
   UNION ALL
   SELECT usage_date, 'Unity Gateway',
+    'Not Genie billing', 'External provider',
+    CASE WHEN usage_unit = 'USD' AND usage_quantity IS NOT NULL THEN 'priced' ELSE 'unpriced' END,
+    0D, 0D,
     coalesce(usage_metadata.endpoint_name, 'Unattributed'),
     coalesce(usage_metadata.model, 'Unattributed'),
     coalesce(identity_metadata.run_as, identity_metadata.run_by, 'Unattributed'),
@@ -49,19 +68,24 @@ WITH source AS (
   FROM system.ai_gateway.external_model_spend
   WHERE workspace_id = :workspaceId AND usage_date >= :start_date AND usage_date < :end_date
 ), aggregates AS (
-  SELECT 'daily' AS dimension, cast(usage_date AS STRING) AS label, product,
+  SELECT 'daily' AS dimension, cast(usage_date AS STRING) AS label, product, genie_surface, channel, pricing_status,
+    sum(free_dbus) AS free_dbus, sum(paid_dbus) AS paid_dbus,
     sum(cost_usd) AS cost_usd, sum(unpriced) AS unpriced, count(*) AS records, max(freshness) AS freshness
-  FROM priced GROUP BY usage_date, product
+  FROM priced GROUP BY usage_date, product, genie_surface, channel, pricing_status
   UNION ALL
-  SELECT dimension, label, product, sum(cost_usd), sum(unpriced), count(*), max(freshness)
+  SELECT dimension, label, product, genie_surface, channel, pricing_status,
+    sum(free_dbus), sum(paid_dbus), sum(cost_usd), sum(unpriced), count(*), max(freshness)
   FROM priced
-  LATERAL VIEW stack(4, 'product', product, 'endpoint', endpoint, 'model', model, 'requester', requester) dims AS dimension, label
-  GROUP BY dimension, label, product
+  LATERAL VIEW stack(5, 'product', product, 'endpoint', endpoint, 'model', model, 'requester', requester,
+    'genie_surface', genie_surface) dims AS dimension, label
+  WHERE dimension <> 'genie_surface' OR product = 'Genie'
+  GROUP BY dimension, label, product, genie_surface, channel, pricing_status
 ), ranked AS (
   SELECT *, row_number() OVER (PARTITION BY dimension ORDER BY abs(cost_usd) DESC NULLS LAST, label, product) AS position,
     count(*) OVER (PARTITION BY dimension) AS dimension_rows
   FROM aggregates
 )
-SELECT dimension, label, product, cost_usd, unpriced, records, cast(freshness AS STRING) AS freshness, dimension_rows
-FROM ranked WHERE dimension = 'daily' OR position <= 50
+SELECT dimension, label, product, genie_surface, channel, pricing_status, free_dbus, paid_dbus,
+  cost_usd, unpriced, records, cast(freshness AS STRING) AS freshness, dimension_rows
+FROM ranked WHERE dimension IN ('daily', 'genie_surface') OR position <= 50
 ORDER BY dimension, label, product

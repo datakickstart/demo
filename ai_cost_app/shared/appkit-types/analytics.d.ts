@@ -20,6 +20,16 @@ declare module "@databricks/appkit-ui/react" {
           label: string;
           /** @sqlType STRING */
           product: string;
+          /** @sqlType STRING */
+          genie_surface: string;
+          /** @sqlType STRING */
+          channel: string;
+          /** @sqlType STRING */
+          pricing_status: string;
+          /** @sqlType DOUBLE */
+          free_dbus: number;
+          /** @sqlType DOUBLE */
+          paid_dbus: number;
           /** @sqlType DOUBLE */
           cost_usd: number;
           /** @sqlType BIGINT */
@@ -53,10 +63,30 @@ declare module "@databricks/appkit-ui/react" {
           client: string;
           /** @sqlType STRING */
           requester: string;
+          /** @sqlType STRING */
+          coding_agent: string;
+          /** @sqlType STRING */
+          session_surface: string;
+          /** The user agent of the client, if it's not from a databricks service */
+          user_agent: string;
+          /** @sqlType STRING */
+          invocation_source: string;
+          /** @sqlType STRING */
+          attribution_status: string;
+          /** @sqlType STRING */
+          request_kind: string;
           /** @sqlType BIGINT */
           input_tokens: number;
           /** @sqlType BIGINT */
           output_tokens: number;
+          /** @sqlType BIGINT */
+          cache_read_tokens: number;
+          /** @sqlType BIGINT */
+          cache_write_tokens: number;
+          /** @sqlType BIGINT */
+          cache_write_5m_tokens: number;
+          /** @sqlType BIGINT */
+          cache_write_1h_tokens: number;
           /** @sqlType BIGINT */
           requests: number;
           /** @sqlType BIGINT */

@@ -28,10 +28,13 @@ import { sql } from '@databricks/appkit-ui/js';
 import { ArrowRightLeft, ChartNoAxesCombined, Plus, Trash2 } from 'lucide-react';
 import {
   dailyTrend,
+  canonicalModel,
+  clientBreakdown,
   inScope,
-  lookupPrice,
   modelPrices,
   normalizeModel,
+  priceAssumption,
+  setPriceOverride,
   periodDays,
   project,
   summarizeCosts,
@@ -187,8 +190,10 @@ export default function App() {
         </section>
         {dateError && <Notice>{dateError}</Notice>}
         <Notice>
-          Genie has no token-level data in these billing records. Genie spend = billed DBUs × effective USD list price
-          (free SKU retained at $0). Model swaps apply only to observed Unity Gateway token usage.
+          Genie billed cost uses GENIE-origin DBUs × effective USD list prices (explicit free SKU at $0). Billing
+          exposes surface/channel and optional model/token metadata; those token fields are not populated in the
+          observed Genie rows. Gateway request telemetry separately exposes model tokens and cache classes. It does not
+          determine Genie PAYGO billing or get added to Genie billed dollars.
         </Notice>
         {runtimeError && <Notice>{runtimeError} Reload to retry.</Notice>}
         {!runtime && !runtimeError && <Skeleton className="h-48 w-full" />}
@@ -197,7 +202,7 @@ export default function App() {
             <MockData key={start + end} start={start} end={end} queryScope={queryScope} setQueryScope={setQueryScope} />
           ) : (
             <LiveData
-              key={JSON.stringify([start, end, queryScope])}
+              key={JSON.stringify([start, end])}
               start={start}
               end={end}
               queryScope={queryScope}
@@ -251,6 +256,7 @@ function MockData(props: DataProps) {
   const tokens = [
     ...detail,
     {
+      ...data.tokens.find((row) => row.kind === 'summary')!,
       model: 'All models',
       client: 'All clients',
       endpoint: 'All endpoints',
@@ -258,6 +264,8 @@ function MockData(props: DataProps) {
       kind: 'summary',
       input_tokens: detail.reduce((sum, row) => sum + Number(row.input_tokens), 0),
       output_tokens: detail.reduce((sum, row) => sum + Number(row.output_tokens), 0),
+      cache_read_tokens: detail.reduce((sum, row) => sum + Number(row.cache_read_tokens), 0),
+      cache_write_tokens: detail.reduce((sum, row) => sum + Number(row.cache_write_tokens), 0),
       requests: detail.reduce((sum, row) => sum + Number(row.requests), 0),
       missing_requests: 0,
       total_groups: detail.length,
@@ -309,6 +317,7 @@ function Dashboard({
       .at(-1) ?? 'Unavailable';
   const tokenFreshness = tokenSummary?.freshness || 'Unavailable';
   const breakdown = costs.filter((row) => row.dimension === dimension);
+  const clients = clientBreakdown(tokens);
   const trend = dailyTrend(costs, props.start, props.end);
   const truncated = Number(tokenSummary?.total_groups ?? 0) > 500;
   const subtotal = summary.unpriced > 0 ? 'Known-price subtotal' : 'Total estimated spend';
@@ -347,8 +356,18 @@ function Dashboard({
           },
           {
             title: 'Genie',
-            value: costUnavailable ? '—' : money(summary.genie),
-            note: 'All GENIE billing surfaces · no token estimates',
+            value:
+              costLoading || costError || summary.genieState === 'absent'
+                ? '—'
+                : money(summary.genie) + (summary.genieState === 'unpriced' ? ' known subtotal' : ' billed'),
+            note:
+              summary.genieState === 'free'
+                ? 'Usage present · free SKU'
+                : summary.genieState === 'absent'
+                  ? 'No GENIE billing usage in this period'
+                  : summary.genieState === 'unpriced'
+                    ? 'Usage present · unpriced records · known-price subtotal only'
+                    : 'Usage present · priced GENIE billing',
           },
           {
             title: 'Gateway tokens',
@@ -373,6 +392,12 @@ function Dashboard({
                 <p className="metric">{metric.value}</p>
               )}
               <p className="text-xs text-muted-foreground mt-3">{metric.note}</p>
+              {metric.title === 'Genie' &&
+                summary.genieSurfaces.map((surface) => (
+                  <p key={surface.surface} className="text-xs mt-1">
+                    {surface.surface}: {count(surface.free + surface.paid)} DBUs
+                  </p>
+                ))}
               <p className="text-xs text-muted-foreground mt-1">
                 Source latest: {metric.title === 'Gateway tokens' ? tokenFreshness : freshness} · no prior-period
                 comparison
@@ -381,12 +406,54 @@ function Dashboard({
           </Card>
         ))}
       </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Genie by surface · billed usage</CardTitle>
+          <CardDescription>
+            GENIE origin only; paid usage retains its inference SKU. Unknown prices are not free.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {costLoading ? (
+            <Skeleton className="h-28" />
+          ) : costError ? (
+            <Notice>Genie billing unavailable.</Notice>
+          ) : !summary.genieSurfaces.length ? (
+            <NoData>No GENIE billing rows in this period.</NoData>
+          ) : (
+            <SimpleTable
+              headings={['Surface / channels', 'DBUs', 'Free DBUs', 'Paid-SKU DBUs', 'Billed USD']}
+              rows={summary.genieSurfaces.map((surface) => [
+                surface.surface + ' / ' + surface.channels,
+                count(surface.free + surface.paid),
+                count(surface.free),
+                count(surface.paid),
+                money(surface.cost) + (surface.unpriced ? ' · partial / unpriced' : ''),
+              ])}
+            />
+          )}
+          <p className="text-sm">
+            Genie Code / Code CLI is billed in DBUs under GENIE, with 150 free DBUs per human user per month. Service
+            principals are excluded from that allowance. Paid usage uses the regional Serverless Real-Time Inference
+            SKU. No additional promotional discount is applied on top of billed DBUs.{' '}
+            <a className="underline" href="https://docs.databricks.com/aws/en/genie-code/genie-code-cli#billing">
+              Code CLI billing
+            </a>
+            {' · '}
+            <a className="underline" href="https://docs.databricks.com/aws/en/genie/monitor-cost">
+              Genie cost monitoring
+            </a>
+            .
+          </p>
+        </CardContent>
+      </Card>
       <section className="grid gap-6 xl:grid-cols-2">
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Daily estimated spend · USD</CardTitle>
             <CardDescription>
-              {props.start} to {props.end} (exclusive) · gaps mean missing/unpriced, not zero.
+              {props.start} to {props.end} (exclusive) · partial days plot known-price subtotals; gaps mean no priced
+              data.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -398,6 +465,16 @@ function Dashboard({
               <NoData>Widen the date range or verify source-table access.</NoData>
             ) : (
               <>
+                {trend.some((entry) => entry.partial) && (
+                  <Notice>
+                    Partial days (known-price subtotal only):{' '}
+                    {trend
+                      .filter((entry) => entry.partial)
+                      .map((entry) => entry.date)
+                      .join(', ')}
+                    .
+                  </Notice>
+                )}
                 <LineChart
                   data={trend}
                   xKey="date"
@@ -410,11 +487,12 @@ function Dashboard({
                 <details>
                   <summary>Accessible daily values</summary>
                   <SimpleTable
-                    headings={['UTC day', 'Gateway USD', 'Genie USD']}
+                    headings={['UTC day', 'Gateway USD', 'Genie USD', 'Coverage']}
                     rows={trend.map((entry) => [
                       entry.date,
                       entry['Unity Gateway'] === null ? 'No priced data' : money(entry['Unity Gateway']),
                       entry.Genie === null ? 'No priced data' : money(entry.Genie),
+                      entry.partial ? 'Partial · known-price subtotal' : 'No unpriced records',
                     ])}
                   />
                 </details>
@@ -433,10 +511,36 @@ function Dashboard({
             <Choice
               label="Break down by"
               value={dimension}
-              options={['product', 'model', 'endpoint', 'requester']}
+              options={['product', 'model', 'endpoint', 'requester', 'client/tool']}
               onChange={setDimension}
             />
-            {costLoading ? (
+            {dimension === 'client/tool' ? (
+              tokenLoading ? (
+                <Skeleton className="h-40" />
+              ) : tokenError ? (
+                <Notice>Client telemetry unavailable: {tokenError}</Notice>
+              ) : !clients.length ? (
+                <NoData>No client telemetry for this token scope.</NoData>
+              ) : (
+                <>
+                  <SimpleTable
+                    headings={['Client/tool', 'Request kind', 'Requests', 'Input tokens', 'Output tokens']}
+                    rows={clients.map((entry) => [
+                      entry.client,
+                      entry.kind,
+                      count(entry.requests),
+                      count(entry.input),
+                      count(entry.output),
+                    ])}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Token-scope telemetry, not allocated billing dollars.
+                    {truncated ? ' Partial: only the returned 500 groups are shown; narrow scope.' : ''} MCP calls
+                    remain separate from model inference.
+                  </p>
+                </>
+              )
+            ) : costLoading ? (
               <Skeleton className="h-64" />
             ) : costError ? (
               <Notice>Breakdown unavailable.</Notice>
@@ -491,8 +595,11 @@ function Dashboard({
                 {count(Number(tokenSummary?.missing_requests ?? 0))}. Latest event: {tokenFreshness}.
               </p>
               <p className="text-xs text-muted-foreground">
-                Only requests with both token counts enter projections. Missing tokens are unknown, not zero. Genie has
-                no token-level data.
+                Only model-inference requests with both token counts enter projections. Missing tokens are unknown, not
+                zero. Cache classes partition input tokens; unspecified cache counts are treated as zero. Genie-tagged
+                Gateway traffic (billed as Model Serving) is separate from GENIE billing and non-additive with it.
+                Attribution is confirmed by explicit coding-agent/client metadata, inferred from user agent, or unknown
+                — a system.ai name alone does not identify Genie.
               </p>
               {truncated && (
                 <Notice>
@@ -512,6 +619,10 @@ function Dashboard({
                       'Input tokens',
                       'Output tokens',
                       'Missing pairs',
+                      'Kind / attribution',
+                      'Coding agent / session surface',
+                      'User agent / invocation source',
+                      'Cache read / write (5m / 1h)',
                     ]}
                     rows={detail.map((row) => [
                       row.model + ' / ' + row.endpoint,
@@ -519,6 +630,17 @@ function Dashboard({
                       row.input_tokens === null ? 'Unknown' : count(Number(row.input_tokens)),
                       row.output_tokens === null ? 'Unknown' : count(Number(row.output_tokens)),
                       count(Number(row.missing_requests)),
+                      row.request_kind + ' / ' + row.attribution_status,
+                      (row.coding_agent ?? 'Unknown') + ' / ' + (row.session_surface ?? 'Unknown'),
+                      (row.user_agent ?? 'Unknown') + ' / ' + (row.invocation_source ?? 'Unknown'),
+                      count(Number(row.cache_read_tokens)) +
+                        ' / ' +
+                        count(Number(row.cache_write_tokens)) +
+                        ' (' +
+                        count(Number(row.cache_write_5m_tokens)) +
+                        ' / ' +
+                        count(Number(row.cache_write_1h_tokens)) +
+                        ')',
                     ])}
                   />
                 </details>
@@ -570,7 +692,9 @@ function Projector({ rows, days, blocked }: { rows: TokenRow[]; days: number; bl
   const models = [
     ...new Set([
       ...modelPrices.map((entry) => entry.model),
-      ...rows.filter((row) => row.kind === 'detail').map((row) => row.model),
+      ...rows
+        .filter((row) => row.kind === 'detail' && row.request_kind === 'model_inference')
+        .map((row) => canonicalModel(row.model)),
     ]),
   ].sort();
   return (
@@ -583,18 +707,19 @@ function Projector({ rows, days, blocked }: { rows: TokenRow[]; days: number; bl
         </div>
         <CardDescription>
           Each row is an independent alternative, not additive. Current and projected inference costs both use assumed
-          prices × the same observed volumes. They are NOT the billed totals above.
+          prices × the same observed volumes: a gross model-consumption estimate, not Genie PAYGO billing. They are NOT
+          the billed totals above, including for Genie-tagged Gateway traffic.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <Notice>
           Unity Gateway only. A 30-day projection = selected-period estimate ÷ {days} calendar days × 30; not a
-          forecast. Excludes Genie, Gateway fees, caching discounts, reasoning surcharges, batch/long-context rates,
-          quality and tokenization changes. Negative delta means lower cost.
+          forecast. Excludes GENIE billed DBUs, Gateway fees, reasoning surcharges, batch/long-context rates, quality
+          and tokenization changes. Negative delta means lower cost.
         </Notice>
         {blocked ? (
           <Notice>Projection disabled: load a narrower token scope first.</Notice>
-        ) : rows.some((row) => row.kind === 'detail') ? (
+        ) : rows.some((row) => row.kind === 'detail' && row.request_kind === 'model_inference') ? (
           <>
             {scenarios.map((id) => (
               <ScenarioRow
@@ -626,37 +751,40 @@ function Projector({ rows, days, blocked }: { rows: TokenRow[]; days: number; bl
                   <TableHead>Model</TableHead>
                   <TableHead>Input USD / 1M</TableHead>
                   <TableHead>Output USD / 1M</TableHead>
+                  <TableHead>Cache read USD / 1M</TableHead>
+                  <TableHead>Cache write USD / 1M</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {models.map((model) => {
-                  let price: { input: number; output: number } | undefined;
-                  try {
-                    price = lookupPrice(model, overrides);
-                  } catch {
-                    price = overrides[model];
-                  }
+                  const price = priceAssumption(model, overrides);
                   return (
                     <TableRow key={model}>
                       <TableCell>{model}</TableCell>
-                      {(['input', 'output'] as const).map((side) => (
+                      {(['input', 'output', 'cacheRead', 'cacheWrite'] as const).map((side) => (
                         <TableCell key={side}>
                           <Input
                             type="number"
                             min="0"
                             step="any"
                             aria-label={model + ' ' + side + ' USD per million'}
-                            placeholder="Required"
-                            value={price && Number.isFinite(price[side]) ? price[side] : ''}
+                            placeholder={side.startsWith('cache') ? 'Input rate fallback' : 'Required'}
+                            value={price?.[side] != null && Number.isFinite(price[side]) ? price[side] : ''}
                             onChange={(event) =>
-                              setOverrides({
-                                ...overrides,
-                                [model]: {
+                              setOverrides(
+                                setPriceOverride(overrides, model, {
                                   input: price?.input ?? Number.NaN,
                                   output: price?.output ?? Number.NaN,
-                                  [side]: event.target.value === '' ? Number.NaN : Number(event.target.value),
-                                },
-                              })
+                                  cacheRead: price?.cacheRead,
+                                  cacheWrite: price?.cacheWrite,
+                                  [side]:
+                                    event.target.value === ''
+                                      ? side.startsWith('cache')
+                                        ? null
+                                        : Number.NaN
+                                      : Number(event.target.value),
+                                })
+                              )
                             }
                           />
                         </TableCell>
@@ -689,7 +817,13 @@ function ScenarioRow({
   overrides: Overrides;
   onRemove: () => void;
 }) {
-  const observed = [...new Set(rows.filter((row) => row.kind === 'detail').map((row) => row.model))].sort();
+  const observed = [
+    ...new Set(
+      rows
+        .filter((row) => row.kind === 'detail' && row.request_kind === 'model_inference')
+        .map((row) => canonicalModel(row.model))
+    ),
+  ].sort();
   const [current, setCurrent] = useState(
     observed.find((model) => normalizeModel(model) === 'claude-sonnet-4-6') ?? observed[0] ?? ''
   );
@@ -713,6 +847,12 @@ function ScenarioRow({
         </Button>
       </div>
       {error && <Notice>{error}</Notice>}
+      {projection?.cacheFallback && (
+        <Notice>
+          Cache read/write price unset: using the input price for those observed cache tokens on the current or
+          replacement model.
+        </Notice>
+      )}
       {projection && (
         <>
           <div className="grid sm:grid-cols-3 gap-4">
@@ -744,7 +884,9 @@ function ScenarioRow({
           </p>
           <p className="text-xs text-muted-foreground">
             {count(projection.input)} input + {count(projection.output)} output tokens · {count(projection.requests)}{' '}
-            requests · {count(projection.missing)} missing pairs excluded.
+            requests · {count(projection.missing)} missing pairs excluded. Input includes {count(projection.cacheRead)}{' '}
+            cache-read and {count(projection.cacheWrite)} cache-write tokens, priced separately without double counting.
+            Cache-write TTL classes share one assumed rate.
           </p>
           {projection.requests === 0 && (
             <p className="text-sm text-muted-foreground">

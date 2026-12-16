@@ -1,10 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 
+const { values } = parseArgs({
+  options: {
+    profile: { type: 'string', default: process.env.DATABRICKS_CONFIG_PROFILE ?? 'DEFAULT' },
+    host: { type: 'string', default: process.env.DATABRICKS_HOST },
+    'warehouse-id': { type: 'string', default: process.env.DATABRICKS_WAREHOUSE_ID },
+    'workspace-id': { type: 'string', default: process.env.DATABRICKS_WORKSPACE_ID },
+    start: { type: 'string', default: '2026-11-16' },
+    end: { type: 'string', default: '2026-12-16' },
+  },
+});
+if (!values.host || !values['warehouse-id'] || !values['workspace-id'])
+  throw new Error(
+    'Set DATABRICKS_HOST, DATABRICKS_WAREHOUSE_ID and DATABRICKS_WORKSPACE_ID (or pass --host, --warehouse-id, --workspace-id).'
+  );
+const literal = (value: string) => "'" + value.replace(/'/g, "''") + "'";
 const parameters: Record<string, string> = {
-  workspaceId: "'7923129632668114'",
-  start_date: "DATE '2026-11-16'",
-  end_date: "DATE '2026-12-16'",
+  workspaceId: literal(values['workspace-id']),
+  start_date: 'DATE ' + literal(values.start),
+  end_date: 'DATE ' + literal(values.end),
   scope_type: "'all'",
   scope_value: "''",
 };
@@ -21,10 +37,10 @@ for (const key of ['costs', 'tokens']) {
   const statement = 'SELECT count(*) AS result_rows, ' + checks + ' FROM (' + bound + ') validated';
   const result = spawnSync(
     'databricks',
-    ['experimental', 'aitools', 'tools', 'query', statement, '--profile', 'DEFAULT'],
+    ['experimental', 'aitools', 'tools', 'query', statement, '--profile', values.profile],
     {
       encoding: 'utf8',
-      env: { ...process.env, DATABRICKS_WAREHOUSE_ID: '14544c3680a3b80a' },
+      env: { ...process.env, DATABRICKS_HOST: values.host, DATABRICKS_WAREHOUSE_ID: values['warehouse-id'] },
     }
   );
   if (result.error) throw result.error;
@@ -33,6 +49,31 @@ for (const key of ['costs', 'tokens']) {
   }
   const rows: unknown = JSON.parse(result.stdout);
   if (!Array.isArray(rows) || rows.length !== 1) throw new Error('Unexpected validation response');
-  console.log(key + '.sql: LIVE PASS on Starter Warehouse / DEFAULT / [2026-11-16, 2026-12-16)');
+  console.log(key + '.sql: LIVE PASS / ' + values.profile + ' / [' + values.start + ', ' + values.end + ')');
   console.log(result.stdout.trim());
+  if (key === 'costs') {
+    const surfaces = spawnSync(
+      'databricks',
+      [
+        'experimental',
+        'aitools',
+        'tools',
+        'query',
+        'SELECT genie_surface, sum(free_dbus) AS free_dbus, sum(paid_dbus) AS paid_dbus, sum(cost_usd) AS billed_usd, sum(unpriced) AS unpriced FROM (' +
+          bound +
+          ") validated WHERE dimension = 'daily' AND product = 'Genie' GROUP BY genie_surface ORDER BY genie_surface",
+        '--profile',
+        values.profile,
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, DATABRICKS_HOST: values.host, DATABRICKS_WAREHOUSE_ID: values['warehouse-id'] },
+      }
+    );
+    if (surfaces.error) throw surfaces.error;
+    if (surfaces.status !== 0 || !surfaces.stdout.trim().startsWith('['))
+      throw new Error('Genie surface validation failed: ' + surfaces.stdout + surfaces.stderr);
+    console.log('Genie surfaces (billed dollars, no token estimates):');
+    console.log(surfaces.stdout.trim());
+  }
 }
