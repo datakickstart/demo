@@ -1,0 +1,19 @@
+resources:
+  jobs:
+    unit_conversion_tests:
+      name: unit_conversion_tests
+      performance_target: STANDARD
+      tags:
+        aidevkit_project: ai-dev-kit
+      environments:
+        - environment_key: pytest
+          spec:
+            environment_version: "6"
+            dependencies:
+              - pytest==9.2.0
+      tasks:
+        - task_key: run_pytest
+          environment_key: pytest
+          spark_python_task:
+            python_file: ../run_tests.py
+            source: WORKSPACE

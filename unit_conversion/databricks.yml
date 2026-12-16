@@ -1,0 +1,10 @@
+bundle:
+  name: unit_conversion
+
+include:
+  - resources/*.job.yml
+
+targets:
+  dev:
+    default: true
+    mode: development
