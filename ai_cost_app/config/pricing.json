@@ -1,0 +1,15 @@
+{
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "note": "Illustrative editable assumptions, NOT a live Databricks quote. Verify your region, model version and contract. Cache, reasoning, batch, long-context and Gateway fees are not modeled.",
+  "models": [
+    { "model": "claude-sonnet-4-6", "input": 3, "output": 15, "aliases": ["claude-sonnet-4-6"] },
+    { "model": "claude-opus-4-6", "input": 5, "output": 25, "aliases": ["claude-opus-4-6"] },
+    { "model": "claude-haiku-4-5", "input": 1, "output": 5, "aliases": ["claude-haiku-4-5"] },
+    { "model": "gpt-5", "input": 1.25, "output": 10, "aliases": ["gpt-5"] },
+    { "model": "gpt-5-mini", "input": 0.25, "output": 2, "aliases": ["gpt-5-mini"] },
+    { "model": "gemini-2-5-pro", "input": 1.25, "output": 10, "aliases": ["gemini-2.5-pro"] },
+    { "model": "gemini-2-5-flash", "input": 0.3, "output": 2.5, "aliases": ["gemini-2.5-flash"] },
+    { "model": "meta-llama-3-3-70b-instruct", "input": 0.6, "output": 1.8, "aliases": ["llama-3.3-70b-instruct"] }
+  ]
+}
